@@ -2,8 +2,15 @@
 
 All notable changes to the AI Content Factory project will be documented in this file.
 
-## [Unreleased] (Pre-Phase 8)
+## [Unreleased] (Milestone 8A)
 
+### Added
+- **Timeline Engine** (`engines/timeline/index.js`) to convert `scenes.json` into a single source of truth `timeline.json`.
+- Strict validation in the Timeline Engine to ensure that total scene durations exactly match voice duration, preventing overlaps or gaps.
+- Camera motions, transitions, and assets are parameterized explicitly for programmatic rendering via FFmpeg.
+- **Timeline API Endpoints** (`POST /generate-timeline` and `GET /timeline/:projectId`).
+
+## [Unreleased] (Pre-Phase 8)
 ### Added
 - **Global Logger Utility** (`utils/logger.js`) to provide unified, multi-level logging (INFO, WARN, ERROR, DEBUG) to both the console and a `project.log` file within each project's directory.
 - **`GET /health` Endpoint** to allow infrastructure monitoring.

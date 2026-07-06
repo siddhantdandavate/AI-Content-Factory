@@ -12,6 +12,22 @@ const app = express();
 // Middleware
 app.use(express.json());
 
+// API Routes
+const projectRoutes = require('./routes/project');
+const scriptRoutes = require('./routes/script');
+const sceneRoutes = require('./routes/scene');
+const imageRoutes = require('./routes/image');
+const voiceRoutes = require('./routes/voice');
+const timelineRoutes = require('./routes/timeline');
+
+// Use Routes
+app.use('/api', projectRoutes);
+app.use('/api', scriptRoutes);
+app.use('/api', sceneRoutes);
+app.use('/api', imageRoutes);
+app.use('/api', voiceRoutes);
+app.use('/api', timelineRoutes);
+
 // Basic health check endpoint
 app.get('/health', (req, res) => {
     res.json({
