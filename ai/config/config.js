@@ -14,6 +14,12 @@ const config = {
     FFMPEG_PATH: process.env.FFMPEG_PATH || 'ffmpeg',
     OUTPUT_PATH: process.env.OUTPUT_PATH || path.resolve(__dirname, '../../output'),
     STATUS_RETENTION_HOURS: parseInt(process.env.STATUS_RETENTION_HOURS, 10) || 24,
+    VIDEO_WIDTH: parseInt(process.env.VIDEO_WIDTH, 10) || 1080,
+    VIDEO_HEIGHT: parseInt(process.env.VIDEO_HEIGHT, 10) || 1920,
+    VIDEO_FPS: parseInt(process.env.VIDEO_FPS, 10) || 30,
+    VIDEO_CRF: parseInt(process.env.VIDEO_CRF, 10) || 23,
+    VIDEO_PRESET: process.env.VIDEO_PRESET || 'medium',
+    VIDEO_BITRATE: process.env.VIDEO_BITRATE || '8M',
     VERSION: "1.0",
     
     /**

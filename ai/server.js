@@ -19,6 +19,7 @@ const sceneRoutes = require('./routes/scene');
 const imageRoutes = require('./routes/image');
 const voiceRoutes = require('./routes/voice');
 const timelineRoutes = require('./routes/timeline');
+const videoRoutes = require('./routes/video');
 
 // Use Routes
 app.use('/api', projectRoutes);
@@ -27,6 +28,7 @@ app.use('/api', sceneRoutes);
 app.use('/api', imageRoutes);
 app.use('/api', voiceRoutes);
 app.use('/api', timelineRoutes);
+app.use('/api', videoRoutes);
 
 // Basic health check endpoint
 app.get('/health', (req, res) => {
