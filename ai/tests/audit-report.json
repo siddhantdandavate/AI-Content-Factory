@@ -1,0 +1,59 @@
+{
+  "unitTests": true,
+  "engineTests": true,
+  "pipelineTests": false,
+  "metricsTests": true,
+  "healthEndpoint": true,
+  "memoryTest": true,
+  "regressionTest": true,
+  "errors": [
+    {
+      "step": "Pipeline Tests",
+      "error": "Pipeline failed: undefined",
+      "stack": "Error: Pipeline failed: undefined\n    at runAudit (e:\\AI-Content-Factory\\ai\\tests\\audit.test.js:94:40)"
+    }
+  ],
+  "metrics": {
+    "memoryBefore": 10709072,
+    "memoryAfter": 10507792,
+    "http": {
+      "totalRequests": 8,
+      "success": 8,
+      "failure": 2,
+      "retries": 0,
+      "timeouts": 0,
+      "totalDuration": 977012,
+      "averageDuration": 122127,
+      "currentOpenCircuits": 0,
+      "timings": {
+        "dns": {
+          "sum": 400,
+          "count": 8
+        },
+        "tcp": {
+          "sum": 400,
+          "count": 8
+        },
+        "wait": {
+          "sum": 227294.19999999995,
+          "count": 8
+        },
+        "download": {
+          "sum": 652306,
+          "count": 8
+        },
+        "parse": {
+          "sum": 0,
+          "count": 0
+        }
+      },
+      "avgTimings": {
+        "dns": 50,
+        "tcp": 50,
+        "wait": 28412,
+        "download": 81538,
+        "parse": 0
+      }
+    }
+  }
+}

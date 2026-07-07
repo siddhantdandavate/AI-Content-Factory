@@ -3,20 +3,45 @@
  * Parses a narration script into structured JSON scenes using Ollama.
  */
 
-const axios = require('axios');
+const OllamaProvider = require('../../providers/ollama.provider');
 const config = require('../../config/config');
 const Logger = require('../../utils/logger');
 const logger = new Logger('Scene');
+const provider = new OllamaProvider('Scene');
+
+/**
+ * Attempts to repair invalid JSON by sending a specific prompt to Ollama.
+ */
+async function repairJson(invalidJsonStr) {
+    logger.info('Attempting to repair invalid JSON...');
+    const prompt = `The following JSON is invalid. Please fix it and return ONLY valid JSON matching the schema, with no markdown wrappers:\n\n${invalidJsonStr}`;
+    const parsed = await provider.generate(prompt, { format: 'json', stream: true });
+    if (parsed.success === false) throw new Error('Failed to repair JSON');
+    return parsed;
+}
 
 /**
  * Generates structured JSON scenes from a given script.
  * 
  * @param {string} script - The narration script to parse.
  * @returns {Promise<Object>} The standard engine response.
- * @throws {Error} If the Ollama API fails or JSON parsing fails.
  */
 async function generateScenes(script) {
     const startTime = Date.now();
+    
+    if (!script || typeof script !== 'string' || script.trim() === '') {
+        return {
+            success: false,
+            engine: 'Scene',
+            stage: 'generateScenes',
+            errorCode: 'INVALID_INPUT',
+            message: 'Input script cannot be empty.',
+            retryable: false,
+            duration: Date.now() - startTime,
+            timestamp: new Date().toISOString()
+        };
+    }
+
     const prompt = `You are a professional movie director and AI video producer. 
 Your task is to take the following narration script and break it down into structured production-ready scenes.
 
@@ -54,22 +79,13 @@ Rules:
 }`;
 
     try {
-        const response = await axios.post(config.OLLAMA_URL, {
-            model: config.OLLAMA_MODEL,
-            prompt: prompt,
-            stream: false,
-            format: 'json'
-        });
-
-        const rawText = response.data.response.trim();
+        const response = await provider.generate(prompt, { format: 'json', stream: true });
         let parsedJson;
-        
-        try {
-            parsedJson = JSON.parse(rawText);
-        } catch (parseError) {
-            // Attempt to clean markdown if present (though 'format: json' usually prevents this)
-            const cleanText = rawText.replace(/```json/g, '').replace(/```/g, '').trim();
-            parsedJson = JSON.parse(cleanText);
+        if (response.success === false) {
+            try { parsedJson = await repairJson(response.rawResponse); }
+            catch (repairError) { return response; }
+        } else {
+            parsedJson = response;
         }
 
         const executionTime = Date.now() - startTime;
@@ -91,7 +107,16 @@ Rules:
         };
     } catch (error) {
         logger.error('Failed to generate scenes from Ollama API.', error);
-        throw new Error('Failed to generate scenes from Ollama API.');
+        return {
+            success: false,
+            engine: 'Scene',
+            stage: 'generateScenes',
+            errorCode: error.code || (error.response && error.response.status) || 'API_ERROR',
+            message: error.message || 'Failed to generate scenes from Ollama API.',
+            retryable: true, // httpClient already handled internal retries, but downstream might retry
+            duration: Date.now() - startTime,
+            timestamp: new Date().toISOString()
+        };
     }
 }
 

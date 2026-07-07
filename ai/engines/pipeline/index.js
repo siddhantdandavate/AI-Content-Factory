@@ -7,6 +7,8 @@ const { generateImage } = require('../image');
 const { generateVoice } = require('../voice');
 const projectStatus = require('../../utils/projectStatus');
 const Logger = require('../../utils/logger');
+const debug = require('../../utils/debugInstrumentation');
+const fsSync = require('fs');
 
 async function createProjectFolder(projectId) {
     const projectDir = path.join(config.OUTPUT_PATH, 'projects', projectId);
@@ -23,13 +25,17 @@ async function createProjectFolder(projectId) {
     ];
     
     for (const dir of dirs) {
-        await fs.mkdir(path.join(projectDir, dir), { recursive: true });
+        await debug.instrumentAwait("Pipeline Init", "N/A", projectId, "N/A", "createProjectFolder", `fs.mkdir(${dir})`, async () => {
+            return fs.mkdir(path.join(projectDir, dir), { recursive: true });
+        });
     }
     return projectDir;
 }
 
-async function writeJson(filepath, data) {
-    await fs.writeFile(filepath, JSON.stringify(data, null, 4), 'utf-8');
+async function writeJson(projectId, filepath, data) {
+    await debug.instrumentAwait("Pipeline File", "N/A", projectId, "N/A", "writeJson", `fs.writeFile(${filepath})`, async () => {
+        return fs.writeFile(filepath, JSON.stringify(data, null, 4), 'utf-8');
+    });
 }
 
 async function generateProject(topic) {
@@ -76,12 +82,13 @@ async function generateProject(topic) {
         resumeSupported: true
     };
     
-    const updateManifestAndMetadata = async () => {
-        await writeJson(path.join(projectDir, 'metadata', 'metadata.json'), metadata);
-        await writeJson(path.join(projectDir, 'manifest.json'), manifest);
+    const updateManifestAndMetadata = async (stage) => {
+        await writeJson(projectId, path.join(projectDir, 'metadata', 'metadata.json'), metadata);
+        await writeJson(projectId, path.join(projectDir, 'manifest.json'), manifest);
+        debug.dumpManifest(manifest, metadata, manifest.completedStages, manifest.failedStages);
     };
     
-    await updateManifestAndMetadata();
+    await updateManifestAndMetadata("Init");
     
     const response = {
         success: false,
@@ -99,16 +106,20 @@ async function generateProject(topic) {
         logger.info('STAGE: Generating Script');
         const scriptStart = Date.now();
         
-        const scriptRes = await generateScript(topic);
+        const scriptRes = await debug.instrumentAwait("Script", "N/A", projectId, "N/A", "generateProject", "generateScript", async () => {
+             return generateScript(topic);
+        });
         
         if (!scriptRes.success) throw new Error("Script generation failed");
         const scriptText = scriptRes.data.script;
         
-        await fs.writeFile(path.join(projectDir, 'script', 'script.txt'), scriptText, 'utf-8');
+        await debug.instrumentAwait("Script", "N/A", projectId, "N/A", "generateProject", "fs.writeFile(script.txt)", async () => {
+            return fs.writeFile(path.join(projectDir, 'script', 'script.txt'), scriptText, 'utf-8');
+        });
         
         metadata.script = scriptRes.metadata;
         manifest.completedStages.push("Script");
-        await updateManifestAndMetadata();
+        await updateManifestAndMetadata("Script");
         logger.info(`COMPLETED: Script in ${Date.now() - scriptStart}ms`);
         
         response.script = scriptText;
@@ -120,17 +131,19 @@ async function generateProject(topic) {
         logger.info('STAGE: Generating Scenes');
         const sceneStart = Date.now();
         
-        const sceneRes = await generateScenes(scriptText);
+        const sceneRes = await debug.instrumentAwait("Scene", "N/A", projectId, "N/A", "generateProject", "generateScenes", async () => {
+             return generateScenes(scriptText);
+        });
         
         if (!sceneRes.success) throw new Error("Scene generation failed");
         const scenesObj = sceneRes.data;
         
-        await writeJson(path.join(projectDir, 'scene', 'scenes.json'), scenesObj);
+        await writeJson(projectId, path.join(projectDir, 'scene', 'scenes.json'), scenesObj);
         
         metadata.sceneCount = sceneRes.metadata.sceneCount;
         metadata.scenes = sceneRes.metadata;
         manifest.completedStages.push("Scene");
-        await updateManifestAndMetadata();
+        await updateManifestAndMetadata("Scene");
         logger.info(`COMPLETED: Scenes in ${Date.now() - sceneStart}ms`);
         
         response.scenes = scenesObj.scenes;
@@ -151,23 +164,64 @@ async function generateProject(topic) {
             projectStatus.updateProject(projectId, { progress: 50 + Math.floor((sceneIndex / totalScenes) * 20) });
             logger.info(`Generating Image for Scene ${scene.scene}...`);
             
-            const imgRes = await generateImage(scene.imagePrompt);
+            console.log(`\nPIPELINE`);
+            console.log(`Scene Number: ${scene.scene}`);
+            console.log(`Time: ${new Date().toISOString()}`);
+            console.log(`Before calling generateImage()`);
+
+            const imgRes = await debug.instrumentAwait("Image", scene.scene, projectId, "N/A", "generateProject", "generateImage", async () => {
+                 return generateImage(scene.imagePrompt, scene.scene);
+            });
+            
+            console.log(`After generateImage() returns`);
+            console.log(`Returned object: ${JSON.stringify(imgRes, null, 2)}`);
+            console.log(`Result.success: ${imgRes.success}`);
+            console.log(`Result.data: ${JSON.stringify(imgRes.data)}`);
+            console.log(`Result.metadata: ${JSON.stringify(imgRes.metadata)}`);
+            
             if (!imgRes.success) throw new Error(`Image generation failed for scene ${scene.scene}`);
             
             const srcImage = imgRes.data.image;
             const destImage = path.join(projectDir, 'images', `scene_${scene.scene}.png`);
             
-            await fs.copyFile(srcImage, destImage);
+            await debug.instrumentAwait("Image", scene.scene, projectId, "N/A", "generateProject", "fs.copyFile", async () => {
+                 return fs.copyFile(srcImage, destImage);
+            });
             
+            console.log(`Checking scene file exists`);
+            debug.dumpFilesystem(destImage, "existsSync", fsSync.existsSync(destImage));
+
+            console.log(`Checking copied image exists`);
+            try {
+               const st = fsSync.statSync(destImage);
+               debug.dumpFilesystem(destImage, "statSync", st);
+            } catch (e) {
+               debug.dumpFilesystem(destImage, "statSync", e);
+            }
+
+            console.log(`Starting next scene`);
+
             imagesMetadata.push({ scene: scene.scene, destImage, ...imgRes.metadata });
             imagesData.push(destImage);
             sceneIndex++;
         }
         
+        // Verify all 6 scene images exist before moving to voice engine
+        for (let i = 1; i <= totalScenes; i++) {
+            const checkFile = path.join(projectDir, 'images', `scene_${i}.png`);
+            await debug.instrumentAwait("Image Verify", i, projectId, "N/A", "generateProject", `fs.access(${checkFile})`, async () => {
+                try {
+                    await fs.access(checkFile);
+                } catch (err) {
+                    throw new Error(`Missing expected image file: scene_${i}.png`);
+                }
+            });
+        }
+        
         metadata.imageCount = imagesMetadata.length;
         metadata.images = imagesMetadata;
         manifest.completedStages.push("Image");
-        await updateManifestAndMetadata();
+        await updateManifestAndMetadata("Image");
         logger.info(`COMPLETED: Images in ${Date.now() - imageStart}ms`);
         
         response.images = imagesData;
@@ -179,16 +233,21 @@ async function generateProject(topic) {
         logger.info('STAGE: Generating Voice');
         const voiceStart = Date.now();
         
-        const voiceRes = await generateVoice(scriptText, 'af_heart', 1.0);
+        const voiceRes = await debug.instrumentAwait("Voice", "N/A", projectId, "N/A", "generateProject", "generateVoice", async () => {
+            return generateVoice(scriptText, 'af_heart', 1.0);
+        });
+        
         if (!voiceRes.success) throw new Error("Voice generation failed");
         
         const srcVoice = voiceRes.data.file;
         const destVoice = path.join(projectDir, 'voice', 'voice_full.wav');
-        await fs.copyFile(srcVoice, destVoice);
+        await debug.instrumentAwait("Voice", "N/A", projectId, "N/A", "generateProject", "fs.copyFile", async () => {
+            return fs.copyFile(srcVoice, destVoice);
+        });
         
         metadata.voice = [ { file: destVoice, ...voiceRes.metadata } ];
         manifest.completedStages.push("Voice");
-        await updateManifestAndMetadata();
+        await updateManifestAndMetadata("Voice");
         logger.info(`COMPLETED: Voice in ${Date.now() - voiceStart}ms`);
         
         response.voice = metadata.voice;
@@ -216,7 +275,7 @@ async function generateProject(topic) {
         logger.error(`Failed at ${failedStage}`, error);
         
         manifest.failedStages.push(failedStage);
-        await updateManifestAndMetadata();
+        await updateManifestAndMetadata("Failed");
         
         projectStatus.updateProject(projectId, { 
             status: `Failed at ${failedStage}`, 

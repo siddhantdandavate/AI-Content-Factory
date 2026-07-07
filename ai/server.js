@@ -40,6 +40,17 @@ app.get('/health', (req, res) => {
     });
 });
 
+// HTTP Client Metrics Endpoint
+const HttpClient = require('./utils/httpClient');
+app.get('/health/http', (req, res) => {
+    res.json({
+        success: true,
+        status: 'UP',
+        timestamp: new Date().toISOString(),
+        metrics: HttpClient.getMetrics()
+    });
+});
+
 // Routes
 app.use('/', routes);
 

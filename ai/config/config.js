@@ -22,6 +22,22 @@ const config = {
     VIDEO_BITRATE: process.env.VIDEO_BITRATE || '8M',
     VERSION: "1.0",
     
+    // HTTP Client Settings
+    HTTP_TIMEOUT_SCRIPT: parseInt(process.env.HTTP_TIMEOUT_SCRIPT, 10) || 300000,
+    HTTP_TIMEOUT_SCENE: parseInt(process.env.HTTP_TIMEOUT_SCENE, 10) || 600000,
+    HTTP_TIMEOUT_IMAGE: parseInt(process.env.HTTP_TIMEOUT_IMAGE, 10) || 300000,
+    HTTP_TIMEOUT_VOICE: parseInt(process.env.HTTP_TIMEOUT_VOICE, 10) || 300000,
+    HTTP_TIMEOUT_VIDEO: parseInt(process.env.HTTP_TIMEOUT_VIDEO, 10) || 600000,
+    HTTP_MAX_RETRIES: parseInt(process.env.HTTP_MAX_RETRIES, 10) || 3,
+    HTTP_BACKOFF_1: parseInt(process.env.HTTP_BACKOFF_1, 10) || 2000,
+    HTTP_BACKOFF_2: parseInt(process.env.HTTP_BACKOFF_2, 10) || 5000,
+    HTTP_BACKOFF_3: parseInt(process.env.HTTP_BACKOFF_3, 10) || 10000,
+    
+    // Concurrency Limits
+    OLLAMA_MAX_CONCURRENT: parseInt(process.env.OLLAMA_MAX_CONCURRENT, 10) || 1,
+    COMFYUI_MAX_CONCURRENT: parseInt(process.env.COMFYUI_MAX_CONCURRENT, 10) || 1,
+    YOUTUBE_MAX_CONCURRENT: parseInt(process.env.YOUTUBE_MAX_CONCURRENT, 10) || 3,
+    
     /**
      * Validates that all critical configuration variables are present.
      * Fails fast if required variables are missing.
