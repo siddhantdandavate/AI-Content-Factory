@@ -1,10 +1,52 @@
 /**
  * Logger Utility
- * Standardizes console and file logging across the AI Content Factory.
+ * Standardizes console and structured JSON file logging across the AI Content Factory.
  */
 
 const fs = require('fs');
 const path = require('path');
+
+const SENSITIVE_KEYS = [
+    'client_secret',
+    'access_token',
+    'refresh_token',
+    'authorization',
+    'password',
+    'api_key',
+    'token'
+];
+
+/**
+ * Deep clone and redact sensitive keys from an object
+ */
+function redactSecrets(obj) {
+    if (typeof obj !== 'object' || obj === null) {
+        if (typeof obj === 'string') {
+            // Very naive string redaction (mostly we log objects, but just in case)
+            let redactedStr = obj;
+            for (const key of SENSITIVE_KEYS) {
+                const regex = new RegExp(`(${key}\\s*[:=]\\s*['"]?)[^'"\\s&]+(['"]?)`, 'gi');
+                redactedStr = redactedStr.replace(regex, '$1[REDACTED]$2');
+            }
+            return redactedStr;
+        }
+        return obj;
+    }
+
+    if (Array.isArray(obj)) {
+        return obj.map(redactSecrets);
+    }
+
+    const redacted = {};
+    for (const [key, value] of Object.entries(obj)) {
+        if (SENSITIVE_KEYS.some(k => key.toLowerCase().includes(k))) {
+            redacted[key] = '[REDACTED]';
+        } else {
+            redacted[key] = redactSecrets(value);
+        }
+    }
+    return redacted;
+}
 
 class Logger {
     /**
@@ -14,23 +56,50 @@ class Logger {
     constructor(engine, projectDir = null) {
         this.engine = engine;
         this.projectDir = projectDir;
+        
+        // Try to extract projectId from projectDir if not explicitly passed
+        this.projectId = null;
+        if (projectDir) {
+            const parts = projectDir.split(path.sep);
+            this.projectId = parts[parts.length - 1];
+            
+            const logsDir = path.join(projectDir, 'logs');
+            if (!fs.existsSync(logsDir)) {
+                try {
+                    fs.mkdirSync(logsDir, { recursive: true });
+                } catch (e) {
+                    console.error(`[Logger] Failed to create logs dir: ${e.message}`);
+                }
+            }
+        }
     }
 
     /**
-     * Helper to write to project.log if applicable.
+     * Helper to write structured JSON to project.log if applicable.
      */
-    _writeToFile(level, message) {
+    _writeToFile(level, message, meta = {}) {
         if (!this.projectDir) return;
         
         try {
             const logPath = path.join(this.projectDir, 'logs', 'project.log');
-            const timestamp = new Date().toISOString();
-            const logLine = `[${timestamp}] [${level}] [${this.engine}] ${message}\n`;
+            
+            const logEntry = {
+                timestamp: new Date().toISOString(),
+                level,
+                projectId: this.projectId,
+                jobId: meta.jobId || null,
+                stage: meta.stage || this.engine,
+                event: meta.event || null,
+                status: meta.status || null,
+                duration: meta.duration || null,
+                message: redactSecrets(message),
+                ...redactSecrets(meta)
+            };
             
             // Note: synchronous write is generally discouraged in request handlers, 
             // but for simple file appending of small logs it's often used. 
-            // As per instruction 8: "Do NOT use synchronous filesystem APIs inside request handlers unless absolutely necessary."
-            // We will use appendFile asynchronously. Since this is just logging, we don't necessarily need to await it.
+            // We use appendFile asynchronously.
+            const logLine = JSON.stringify(logEntry) + '\n';
             fs.appendFile(logPath, logLine, (err) => {
                 if (err) console.error(`[Logger Error] Failed to write to ${logPath}: ${err.message}`);
             });
@@ -41,34 +110,38 @@ class Logger {
 
     _formatConsole(level, message) {
         const timestamp = new Date().toISOString();
-        return `[${timestamp}] [${level}] [${this.engine}] ${message}`;
+        const safeMessage = typeof message === 'string' ? redactSecrets(message) : JSON.stringify(redactSecrets(message));
+        return `[${timestamp}] [${level}] [${this.engine}] ${safeMessage}`;
     }
 
-    info(message) {
+    info(message, meta = {}) {
         console.log(this._formatConsole('INFO', message));
-        this._writeToFile('INFO', message);
+        this._writeToFile('INFO', message, meta);
     }
 
-    warn(message) {
+    warn(message, meta = {}) {
         console.warn(this._formatConsole('WARN', message));
-        this._writeToFile('WARN', message);
+        this._writeToFile('WARN', message, meta);
     }
 
-    error(message, errorObj = null) {
+    error(message, errorObj = null, meta = {}) {
         let fullMessage = message;
         if (errorObj) {
             fullMessage += ` | Details: ${errorObj.message || errorObj}`;
         }
+        
         console.error(this._formatConsole('ERROR', fullMessage));
         if (errorObj && errorObj.stack) {
+            // Only print stack to console, do not put in structured log unless debug mode
             console.error(errorObj.stack);
         }
-        this._writeToFile('ERROR', fullMessage);
+        
+        this._writeToFile('ERROR', fullMessage, { ...meta, error: redactSecrets(errorObj?.message || errorObj) });
     }
 
-    debug(message) {
+    debug(message, meta = {}) {
         console.debug(this._formatConsole('DEBUG', message));
-        this._writeToFile('DEBUG', message);
+        this._writeToFile('DEBUG', message, meta);
     }
     
     /**
@@ -78,7 +151,8 @@ class Logger {
         this.info('=================================');
         this.info(title);
         this.info('=================================');
-        for (const [key, value] of Object.entries(dataObj)) {
+        const safeData = redactSecrets(dataObj);
+        for (const [key, value] of Object.entries(safeData)) {
             this.info(`${key}: ${value}`);
         }
         this.info('=================================');

@@ -5,3 +5,7 @@ comfyui/models/
 comfyui/output/
 output/
 .env
+
+req.json
+
+req.json

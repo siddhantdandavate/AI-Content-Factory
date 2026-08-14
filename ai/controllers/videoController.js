@@ -60,8 +60,8 @@ async function getStatus(req, res, next) {
         res.json({
             success: true,
             status: job.status,
-            currentScene: job.currentScene,
-            progress: job.progress,
+            percentage: job.percentage,
+            currentScene: job.scene,
             elapsed: job.elapsed,
             remaining: job.remaining
         });

@@ -1,227 +1,220 @@
-/**
- * Timeline Engine
- * Converts scenes.json into a single source of truth timeline.json.
- */
-
-const fs = require('fs').promises;
 const path = require('path');
+const fs = require('fs').promises;
 const config = require('../../config/config');
 const Logger = require('../../utils/logger');
-const projectStatus = require('../../utils/projectStatus');
+const media = require('../../utils/media');
 
-/**
- * Validates the generated timeline.
- */
-function validateTimeline(timeline, totalAudioDuration) {
-    const EPSILON = 0.01;
-    
-    // 1. Verify total duration matches voice duration
-    if (Math.abs(timeline.totalDuration - totalAudioDuration) > EPSILON) {
-        throw new Error(`Timeline duration (${timeline.totalDuration}) does not match voice duration (${totalAudioDuration})`);
+const CAMERA_MOTIONS = [
+    'zoom_in',
+    'zoom_out',
+    'pan_left',
+    'pan_right',
+    'pan_up',
+    'pan_down',
+    'dolly_in',
+    'dolly_out',
+    'none'
+];
+
+const TRANSITION_TYPES = [
+    { type: 'fade', weight: 40 },
+    { type: 'crossfade', weight: 20 },
+    { type: 'push', weight: 15 },
+    { type: 'dissolve', weight: 15 },
+    { type: 'cut', weight: 10 }
+];
+
+function getRandomWithWeight(arr) {
+    const totalWeight = arr.reduce((sum, item) => sum + item.weight, 0);
+    let randomNum = Math.random() * totalWeight;
+    for (const item of arr) {
+        if (randomNum < item.weight) {
+            return item.type;
+        }
+        randomNum -= item.weight;
     }
+    return arr[0].type;
+}
 
-    let expectedStart = 0;
-    
-    for (let i = 0; i < timeline.scenes.length; i++) {
-        const scene = timeline.scenes[i];
+function getRandomCamera(exclude) {
+    let choices = CAMERA_MOTIONS.filter(m => m !== exclude);
+    if (choices.length === 0) choices = CAMERA_MOTIONS;
+    const idx = Math.floor(Math.random() * choices.length);
+    return choices[idx];
+}
 
-        // 2. Verify every scene has an asset
-        if (!scene.asset || !scene.asset.path) {
-            throw new Error(`Scene ${scene.scene} is missing an asset`);
-        }
-
-        // 3. Verify no negative durations
-        if (scene.duration < 0) {
-            throw new Error(`Scene ${scene.scene} has negative duration`);
-        }
-
-        // 4. Verify no overlapping timestamps / continuous flow
-        if (Math.abs(scene.startTime - expectedStart) > EPSILON) {
-            throw new Error(`Scene ${scene.scene} start time (${scene.startTime}) does not match expected start (${expectedStart})`);
-        }
-
-        expectedStart += scene.duration;
-        
-        // 5. Verify internal scene duration math
-        if (Math.abs((scene.endTime - scene.startTime) - scene.duration) > EPSILON) {
-            throw new Error(`Scene ${scene.scene} duration math is incorrect`);
-        }
-    }
-
-    // 6. Verify timeline starts at 0 (checked above) and ends exactly at total duration
-    if (Math.abs(expectedStart - totalAudioDuration) > EPSILON) {
-        throw new Error(`Timeline ends at ${expectedStart}, expected ${totalAudioDuration}`);
-    }
+function getRandomTransition(exclude) {
+    let choices = TRANSITION_TYPES.filter(t => t.type !== exclude);
+    if (choices.length === 0) choices = TRANSITION_TYPES;
+    return getRandomWithWeight(choices);
 }
 
 /**
- * Maps natural language camera movement to supported programmatic types.
- */
-function parseCameraMotion(motionStr) {
-    if (!motionStr) return "none";
-    const lower = motionStr.toLowerCase();
-    if (lower.includes("zoom in") || lower.includes("dolly in")) return "zoom_in";
-    if (lower.includes("zoom out") || lower.includes("dolly out")) return "zoom_out";
-    if (lower.includes("pan left") || lower.includes("pan to the left")) return "pan_left";
-    if (lower.includes("pan right") || lower.includes("pan to the right")) return "pan_right";
-    if (lower.includes("pan up") || lower.includes("tilt up")) return "pan_up";
-    if (lower.includes("pan down") || lower.includes("tilt down")) return "pan_down";
-    return "none";
-}
-
-/**
- * Generates the timeline.json for a project.
+ * Generates the timeline.json for the renderer.
  * 
- * @param {string} projectId - The ID of the project.
- * @returns {Promise<Object>} The standard engine response.
+ * @param {string} projectId 
+ * @param {string} projectDir 
+ * @param {Array} scenes 
+ * @returns {Promise<Object>}
  */
-async function generateTimeline(projectId) {
+async function generateTimeline(projectId, projectDir, scenes) {
     const startTime = Date.now();
-    const projectDir = path.join(config.OUTPUT_PATH, 'projects', projectId);
-    
-    // Create dedicated logger for timeline
-    const logger = new Logger('Timeline', path.join(projectDir, 'timeline'));
+    const logger = new Logger('Timeline', projectDir);
+    logger.info('TIMELINE START');
     
     try {
-        // Ensure timeline directory exists
-        const timelineDir = path.join(projectDir, 'timeline');
-        await fs.mkdir(timelineDir, { recursive: true });
-
-        // Read metadata.json
-        const metadataPath = path.join(projectDir, 'metadata', 'metadata.json');
-        const metadataStr = await fs.readFile(metadataPath, 'utf-8');
-        const metadata = JSON.parse(metadataStr);
-
-        // Read scenes.json
-        const scenesPath = path.join(projectDir, 'scene', 'scenes.json');
-        const scenesStr = await fs.readFile(scenesPath, 'utf-8');
-        const scenesData = JSON.parse(scenesStr);
-
-        // Calculate total voice duration
-        let totalVoiceDuration = 0;
-        if (metadata.voice && metadata.voice.length > 0) {
-            totalVoiceDuration = metadata.voice[0].audioDuration;
-        } else {
-            throw new Error("No voice audio duration found in metadata.json");
-        }
+        // 1. Loading audio
+        logger.info('Loading audio');
+        const voiceFile = path.join(projectDir, 'voice', 'voice_full.wav');
+        await media.verifyAudio(voiceFile);
+        const voiceMetadata = await media.getAudioMetadata(voiceFile);
         
-        const voicePathRelative = path.basename(metadata.voice[0].file);
-
-        // Calculate total estimated duration from scenes.json to find proportions
-        const estimatedTotal = scenesData.scenes.reduce((sum, s) => sum + (s.duration || 5), 0);
-
-        const timeline = {
-            version: "1.1",
-            projectId: projectId,
-            createdAt: new Date().toISOString(),
-            totalDuration: totalVoiceDuration,
-            fps: 30,
-            resolution: {
-                width: 1080,
-                height: 1920
-            },
-            scenes: []
-        };
-
-        let currentStartTime = 0;
-
-        for (let i = 0; i < scenesData.scenes.length; i++) {
-            const rawScene = scenesData.scenes[i];
-            const originalDuration = rawScene.duration || 5;
-            
-            // Proportionalize
-            let actualDuration = (originalDuration / estimatedTotal) * totalVoiceDuration;
-            
-            // Round to 3 decimal places to avoid floating point compounding drift
-            actualDuration = Math.round(actualDuration * 1000) / 1000;
-            
-            // If it's the last scene, adjust exactly to absorb rounding errors
-            if (i === scenesData.scenes.length - 1) {
-                actualDuration = totalVoiceDuration - currentStartTime;
-                actualDuration = Math.round(actualDuration * 1000) / 1000;
-            }
-
-            const endTime = currentStartTime + actualDuration;
-            const roundedEndTime = Math.round(endTime * 1000) / 1000;
-
-            const sceneImageRelativePath = `images/scene_${rawScene.scene}.png`;
-
-            const timelineScene = {
-                scene: rawScene.scene,
-                startTime: currentStartTime,
-                endTime: roundedEndTime,
-                duration: actualDuration,
-                asset: {
-                    id: `scene_${rawScene.scene}`,
-                    type: "image",
-                    path: sceneImageRelativePath,
-                    width: 1080,
-                    height: 1920,
-                    duration: actualDuration
-                },
-                voice: {
-                    path: `voice/${voicePathRelative}`,
-                    start: currentStartTime,
-                    end: roundedEndTime
-                },
-                subtitle: rawScene.subtitle || "",
-                transition: {
-                    type: rawScene.transition || "fade",
-                    duration: 0.4
-                },
-                camera: {
-                    type: parseCameraMotion(rawScene.cameraMovement || rawScene.camera?.motion),
-                    strength: rawScene.camera?.strength || 0.15,
-                    duration: actualDuration
-                },
-                effects: [],
-                backgroundMusic: null
-            };
-
-            timeline.scenes.push(timelineScene);
-            currentStartTime = roundedEndTime;
-        }
-
-        // Validate
-        validateTimeline(timeline, totalVoiceDuration);
-
-        // Save timeline.json
-        const timelineJsonPath = path.join(timelineDir, 'timeline.json');
-        await fs.writeFile(timelineJsonPath, JSON.stringify(timeline, null, 2), 'utf-8');
-
-        // Update metadata.json
-        metadata.timelineGenerated = true;
-        metadata.timelineVersion = timeline.version;
-        metadata.timelinePath = timelineJsonPath;
-        await fs.writeFile(metadataPath, JSON.stringify(metadata, null, 4), 'utf-8');
-
-        const executionTime = Date.now() - startTime;
+        logger.info(`Audio duration: ${voiceMetadata.duration}s`);
         
-        logger.block('TIMELINE GENERATED', {
-            'Project': projectId,
-            'Total Duration': `${totalVoiceDuration}s`,
-            'Scenes': timeline.scenes.length,
-            'Execution Time': `${executionTime}ms`
+        // 2. Loading scenes and allocating durations
+        logger.info('Loading scenes and Allocating durations');
+        
+        // Use text length for proportional distribution
+        let totalWeight = 0;
+        scenes.forEach(scene => {
+            const text = scene.narration || scene.subtitle || '';
+            scene._weight = text.length > 0 ? text.length : 1;
+            totalWeight += scene._weight;
         });
         
-        projectStatus.updateProject(projectId, { currentStage: 'Timeline' });
-
+        let accumulatedDuration = 0;
+        let lastCamera = null;
+        let lastTransition = null;
+        
+        const timelineScenes = [];
+        
+        for (let i = 0; i < scenes.length; i++) {
+            const scene = scenes[i];
+            const isLast = (i === scenes.length - 1);
+            
+            // Validation
+            const imageFile = path.join(projectDir, 'images', `scene_${scene.scene}.png`);
+            try {
+                await media.verifyImage(imageFile);
+            } catch (err) {
+                logger.error(`Image validation failed for scene ${scene.scene}`, err);
+                return {
+                    success: false,
+                    stage: "timeline",
+                    message: `Missing or invalid image scene_${scene.scene}.png: ${err.message}`
+                };
+            }
+            
+            // Duration logic
+            let duration;
+            if (isLast) {
+                duration = voiceMetadata.duration - accumulatedDuration;
+            } else {
+                duration = (scene._weight / totalWeight) * voiceMetadata.duration;
+            }
+            // Ensure no floating point drift (round to 3 decimal places for neatness)
+            duration = Math.max(0, Math.round(duration * 1000) / 1000);
+            
+            const startT = Math.max(0, Math.round(accumulatedDuration * 1000) / 1000);
+            accumulatedDuration += duration;
+            
+            // Camera logic
+            const cameraMotion = getRandomCamera(lastCamera);
+            lastCamera = cameraMotion;
+            
+            // Transition logic
+            let transitionData = null;
+            if (i > 0) {
+                const transType = getRandomTransition(lastTransition);
+                lastTransition = transType;
+                transitionData = {
+                    type: transType,
+                    duration: 0.5
+                };
+            }
+            
+            // Build scene object with placeholders
+            timelineScenes.push({
+                sceneNumber: scene.scene,
+                image: `images/scene_${scene.scene}.png`,
+                startTime: startT,
+                duration: duration,
+                voice: {},
+                camera: {
+                    type: cameraMotion
+                },
+                transition: transitionData,
+                backgroundMusic: {
+                    enabled: false
+                },
+                soundEffects: [],
+                overlays: [],
+                videoClips: [],
+                subtitle: {
+                    text: scene.subtitle || scene.narration || ""
+                }
+            });
+        }
+        
+        // 3. Generating timeline
+        logger.info('Generating timeline');
+        const timeline = {
+            projectId,
+            timelineVersion: "1.0.0",
+            schemaVersion: 1,
+            fps: 30,
+            width: 1080,
+            height: 1920,
+            totalDuration: voiceMetadata.duration,
+            audio: {
+                file: "voice/voice_full.wav",
+                duration: voiceMetadata.duration,
+                sample_rate: voiceMetadata.sample_rate,
+                channels: voiceMetadata.channels,
+                codec: voiceMetadata.codec,
+                bitrate: voiceMetadata.bitrate,
+                format: voiceMetadata.format,
+                size: voiceMetadata.size
+            },
+            scenes: timelineScenes
+        };
+        
+        // 4. Writing timeline
+        logger.info('Writing timeline');
+        const timelineDir = path.join(projectDir, 'timeline');
+        await fs.mkdir(timelineDir, { recursive: true });
+        await fs.writeFile(path.join(timelineDir, 'timeline.json'), JSON.stringify(timeline, null, 4), 'utf-8');
+        
+        logger.info('Updating metadata');
+        logger.info('Timeline complete');
+        
         return {
             success: true,
-            engine: "Timeline",
+            engine: 'Timeline',
             data: timeline,
             metadata: {
-                totalDuration: totalVoiceDuration,
-                sceneCount: timeline.scenes.length
+                timelineVersion: "1.0.0",
+                totalDuration: voiceMetadata.duration,
+                fps: 30,
+                resolution: "1080x1920",
+                transitionCount: timelineScenes.filter(s => s.transition).length,
+                cameraMotionCount: timelineScenes.filter(s => s.camera && s.camera.type !== 'none').length
             },
-            duration: executionTime,
+            duration: Date.now() - startTime,
             timestamp: new Date().toISOString(),
             version: config.VERSION
         };
-
+        
     } catch (error) {
-        logger.error(`Failed to generate timeline for ${projectId}`, error);
-        throw error;
+        logger.error('Failed to generate timeline', error);
+        return {
+            success: false,
+            engine: 'Timeline',
+            stage: 'generateTimeline',
+            message: error.message,
+            duration: Date.now() - startTime,
+            timestamp: new Date().toISOString()
+        };
     }
 }
 

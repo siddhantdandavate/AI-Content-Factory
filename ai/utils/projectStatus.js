@@ -1,5 +1,29 @@
 const config = require('../config/config');
 
+const PROJECT_STATES = {
+    CREATED: 'CREATED',
+    QUEUED: 'QUEUED',
+    RUNNING: 'RUNNING',
+    PAUSED: 'PAUSED',
+    FAILED: 'FAILED',
+    COMPLETED: 'COMPLETED',
+    CANCELLED: 'CANCELLED'
+};
+
+const PIPELINE_STAGES = {
+    SCRIPT: 'SCRIPT',
+    SCENE: 'SCENE',
+    IMAGE: 'IMAGE',
+    VOICE: 'VOICE',
+    TIMELINE: 'TIMELINE',
+    VIDEO: 'VIDEO',
+    SUBTITLE: 'SUBTITLE',
+    THUMBNAIL: 'THUMBNAIL',
+    SEO: 'SEO',
+    DONE: 'DONE',
+    INITIALIZING: 'INITIALIZING'
+};
+
 const statuses = new Map();
 
 /**
@@ -10,7 +34,7 @@ setInterval(() => {
     const retentionMs = config.STATUS_RETENTION_HOURS * 60 * 60 * 1000;
     
     for (const [projectId, projectData] of statuses.entries()) {
-        if (projectData.status === 'Completed' || projectData.status.startsWith('Failed')) {
+        if (projectData.status === PROJECT_STATES.COMPLETED || projectData.status === PROJECT_STATES.FAILED || projectData.status === PROJECT_STATES.CANCELLED) {
             const timeSinceStart = now - projectData.startedAt;
             if (timeSinceStart > retentionMs) {
                 statuses.delete(projectId);
@@ -26,11 +50,15 @@ setInterval(() => {
 function initProject(projectId) {
     statuses.set(projectId, {
         projectId,
-        status: 'Starting',
-        currentStage: 'Initializing',
-        progress: 0,
+        status: PROJECT_STATES.CREATED,
+        stage: PIPELINE_STAGES.INITIALIZING,
+        percentage: 0,
+        progress: 0, // backwards compatibility
+        error: null,
+        retryable: true,
+        duration: 0,
         startedAt: Date.now(),
-        estimatedCompletion: null,
+        completedAt: null,
         completedStages: [],
         failedStages: []
     });
@@ -44,6 +72,11 @@ function initProject(projectId) {
 function updateProject(projectId, updateData) {
     if (statuses.has(projectId)) {
         const current = statuses.get(projectId);
+        
+        // Backwards compatibility mappings
+        if (updateData.currentStage) updateData.stage = updateData.currentStage;
+        if (updateData.progress !== undefined) updateData.percentage = updateData.progress;
+        
         statuses.set(projectId, { ...current, ...updateData });
     }
 }
@@ -58,6 +91,8 @@ function getProjectStatus(projectId) {
 }
 
 module.exports = {
+    PROJECT_STATES,
+    PIPELINE_STAGES,
     initProject,
     updateProject,
     getProjectStatus

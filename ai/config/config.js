@@ -20,6 +20,36 @@ const config = {
     VIDEO_CRF: parseInt(process.env.VIDEO_CRF, 10) || 23,
     VIDEO_PRESET: process.env.VIDEO_PRESET || 'medium',
     VIDEO_BITRATE: process.env.VIDEO_BITRATE || '8M',
+    VIDEO_INTERMEDIATE_CODEC: process.env.VIDEO_INTERMEDIATE_CODEC || 'libx264',
+    VIDEO_INTERMEDIATE_PIX_FMT: process.env.VIDEO_INTERMEDIATE_PIX_FMT || 'yuv420p',
+    VIDEO_INTERMEDIATE_CRF: parseInt(process.env.VIDEO_INTERMEDIATE_CRF, 10) || 18,
+    
+    // Subtitle Settings
+    SUBTITLE_MAX_CHARS_PER_LINE: parseInt(process.env.SUBTITLE_MAX_CHARS_PER_LINE, 10) || 32,
+    SUBTITLE_MAX_LINES: parseInt(process.env.SUBTITLE_MAX_LINES, 10) || 2,
+    SUBTITLE_MAX_CHARS_PER_CUE: parseInt(process.env.SUBTITLE_MAX_CHARS_PER_CUE, 10) || 64,
+    SUBTITLE_MIN_DURATION: parseFloat(process.env.SUBTITLE_MIN_DURATION) || 0.5,
+    SUBTITLE_MAX_DURATION: parseFloat(process.env.SUBTITLE_MAX_DURATION) || 5.0,
+    SUBTITLE_MIN_GAP: parseFloat(process.env.SUBTITLE_MIN_GAP) || 0.05,
+    WHISPER_URL: process.env.WHISPER_URL || 'http://localhost:5000',
+    
+    // Thumbnail Settings
+    THUMBNAIL_WIDTH: parseInt(process.env.THUMBNAIL_WIDTH, 10) || 1280,
+    THUMBNAIL_HEIGHT: parseInt(process.env.THUMBNAIL_HEIGHT, 10) || 720,
+    THUMBNAIL_FONT: process.env.THUMBNAIL_FONT || 'Arial',
+    THUMBNAIL_FONT_SIZE: parseInt(process.env.THUMBNAIL_FONT_SIZE, 10) || 72,
+    THUMBNAIL_MAX_LINES: parseInt(process.env.THUMBNAIL_MAX_LINES, 10) || 2,
+    THUMBNAIL_MAX_CHARS: parseInt(process.env.THUMBNAIL_MAX_CHARS, 10) || 25,
+    THUMBNAIL_TEXT_ENABLED: process.env.THUMBNAIL_TEXT_ENABLED !== 'false', // Default true
+    
+    // Publishing Settings
+    AUTH_MODE: process.env.AUTH_MODE || 'mock',
+    PUBLISH_DRY_RUN: process.env.PUBLISH_DRY_RUN === 'true',
+    YOUTUBE_DEFAULT_PRIVACY: process.env.YOUTUBE_DEFAULT_PRIVACY || 'private',
+    YOUTUBE_CLIENT_ID: process.env.YOUTUBE_CLIENT_ID || '',
+    YOUTUBE_CLIENT_SECRET: process.env.YOUTUBE_CLIENT_SECRET || '',
+    YOUTUBE_REDIRECT_URI: process.env.YOUTUBE_REDIRECT_URI || 'http://localhost:3000/oauth2callback',
+    
     VERSION: "1.0",
     
     // HTTP Client Settings

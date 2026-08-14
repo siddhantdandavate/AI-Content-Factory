@@ -16,11 +16,14 @@ function createJob(projectId) {
     jobs.set(jobId, {
         jobId,
         projectId,
-        status: 'Rendering Started',
-        currentScene: null,
-        progress: 0,
+        status: 'running',
+        stage: 'init',
+        scene: null,
+        percentage: 0,
         elapsed: 0,
         remaining: null,
+        fps: 0,
+        framesEncoded: 0,
         startTime: Date.now(),
         outputPath: null,
         errors: []
